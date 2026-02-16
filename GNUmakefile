@@ -42,9 +42,11 @@ clean:
 	rm -f tcpbench tcpbench.o out *.crt *.key *.req *.srl
 
 install:
-	install -c -m 555 tcpbench -D -t ${DESTDIR}${BINDIR}
+	mkdir -p ${DESTDIR}${BINDIR} ${DESTDIR}${MANDIR}1
+	install -c -m 755 tcpbench ${DESTDIR}${BINDIR}/tcpbench
 	$(STRIP) ${DESTDIR}${BINDIR}/tcpbench
-	install -c -m 444 tcpbench.1 -D -t ${DESTDIR}${MANDIR}1
+	chmod 555 ${DESTDIR}${BINDIR}/tcpbench
+	install -c -m 444 tcpbench.1 ${DESTDIR}${MANDIR}1/tcpbench.1
 
 .PHONY: test test-localhost test-localhost6 test-tls test-ciphers
 .NOTPARALLEL: test test-localhost test-localhost6 test-tls test-ciphers
