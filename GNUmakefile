@@ -1,11 +1,22 @@
+UNAME_S:=	$(shell uname -s)
+
 PKG_CONFIG ?= pkg-config
 STRIP ?= strip
 TLS?=		yes
 
+ifeq ($(UNAME_S),Darwin)
+CFLAGS+=	-Wall \
+		$(shell $(PKG_CONFIG) --cflags libbsd-overlay) \
+		-I/opt/homebrew/include
+LDFLAGS+=	-levent -lm \
+		$(shell $(PKG_CONFIG) --libs libbsd-overlay) \
+		-L/opt/homebrew/lib
+else
 CFLAGS+=	-D_DEFAULT_SOURCE -D_GNU_SOURCE -Wall \
 		$(shell $(PKG_CONFIG) --cflags libbsd-overlay)
 LDFLAGS+=	-levent -lm \
 		$(shell $(PKG_CONFIG) --libs libbsd-overlay)
+endif
 
 ifeq ($(TLS),yes)
 CFLAGS+=	$(shell $(PKG_CONFIG) --cflags libtls libssl libcrypto)
