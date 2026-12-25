@@ -521,6 +521,7 @@ check_prepare_kvars(char *list)
 static size_t
 prbs_fill(struct statctx *sc, char *buf, size_t len)
 {
+	struct xoshiro256ss_state prbs;
 	size_t i = 0;
 	uint8_t *p;
 
@@ -534,11 +535,14 @@ prbs_fill(struct statctx *sc, char *buf, size_t len)
 		}
 	}
 
+	/* Use a local copy, buf might alias the state in sc. */
+	prbs = sc->prbs;
 	while (i + 8 <= len) {
-		uint64_t val = xoshiro256ss_next(&sc->prbs);
+		uint64_t val = xoshiro256ss_next(&prbs);
 		memcpy(buf + i, &val, 8);
 		i += 8;
 	}
+	sc->prbs = prbs;
 
 	if (i < len) {
 		sc->prbs_leftover = xoshiro256ss_next(&sc->prbs);
@@ -554,9 +558,33 @@ prbs_fill(struct statctx *sc, char *buf, size_t len)
 }
 
 /*
+ * Compare data with the PRBS sequence one word at a time.  The length must
+ * be a multiple of 8 and there must be no leftover bytes.  The PRBS state
+ * only advances if everything matches.
+ */
+static int
+prbs_match(struct statctx *sc, const char *buf, size_t len)
+{
+	struct xoshiro256ss_state prbs = sc->prbs;
+	uint64_t diff = 0;
+	size_t i;
+
+	for (i = 0; i < len; i += 8) {
+		uint64_t val;
+		memcpy(&val, buf + i, 8);
+		diff |= val ^ xoshiro256ss_next(&prbs);
+	}
+	if (diff != 0)
+		return 0;
+
+	sc->prbs = prbs;
+	return 1;
+}
+
+/*
  * Verify received data against expected PRBS sequence.
- * Generates expected data in chunks via prbs_fill, then uses memcmp
- * for bulk comparison. Falls back to byte-by-byte only on mismatch.
+ * Whole words are compared directly.  Unaligned boundaries and chunks
+ * with a mismatch are generated via prbs_fill and compared by byte.
  */
 #define VERIFY_CHUNK 8192
 
@@ -571,6 +599,18 @@ prbs_verify(struct statctx *sc, const char *buf, size_t len)
 		size_t chunk = len - off;
 		if (chunk > VERIFY_CHUNK)
 			chunk = VERIFY_CHUNK;
+
+		if (sc->prbs_leftover_bytes > 0) {
+			/* Get back to a word boundary first. */
+			if (chunk > (size_t)sc->prbs_leftover_bytes)
+				chunk = sc->prbs_leftover_bytes;
+		} else if (chunk >= 8) {
+			chunk -= chunk % 8;
+			if (prbs_match(sc, buf + off, chunk)) {
+				off += chunk;
+				continue;
+			}
+		}
 
 		prbs_fill(sc, expected, chunk);
 
