@@ -88,7 +88,7 @@ option is used, the client generates pseudo-random data using a PRBS
 (pseudo-random binary sequence) and the server verifies received data
 against the expected sequence.
 A per-connection summary of verified bytes and any errors is displayed
-on exit.
+when a connection closes and on exit.
 Both the client and server must specify
 .Fl -verify .
 The seed may be set with
@@ -255,7 +255,8 @@ Both the client and server must specify this option.
 In TCP mode, a stream header containing the seed is sent at connection
 setup.
 In UDP mode, each datagram is self-contained with its own header.
-A per-connection summary of verified bytes and errors is displayed on exit.
+A per-connection summary of verified bytes and errors is displayed when a
+connection closes and on exit.
 .El
 .Sh SEE ALSO
 .Xr netstat 1 ,

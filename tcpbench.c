@@ -193,6 +193,7 @@ static void	check_kvar(const char *);
 static char **	check_prepare_kvars(char *);
 #endif
 static void	stats_prepare(struct statctx *);
+static void	verify_display(struct statctx *);
 static void	summary_display(void);
 static void	tcp_stats_display(unsigned long long, long double, float,
     struct statctx *
@@ -240,9 +241,10 @@ static struct {
 	int nconns;		        /* connected clients */
 	struct event timer;		/* process timer */
 	const char *host;               /* remote server for display */
-	/* Verify totals */
-	unsigned long long total_verified;
-	unsigned long long total_errors;
+	/* Verify totals of closed connections */
+	unsigned long long closed_conns;
+	unsigned long long closed_verified;
+	unsigned long long closed_errors;
 } mainstats;
 
 /* When adding variables, also add to tcp_stats_display() */
@@ -767,6 +769,19 @@ stats_prepare(struct statctx *sc)
 }
 
 static void
+verify_display(struct statctx *sc)
+{
+	printf("  conn %d: %llu verified, %llu errors",
+	    sc->conn_id,
+	    (unsigned long long)sc->bytes_verified,
+	    (unsigned long long)sc->verify_errors);
+	if (sc->verify_errors > 0)
+		printf(" (first at offset %llu)",
+		    (unsigned long long)sc->first_error_offset);
+	printf("\n");
+}
+
+static void
 summary_display(void)
 {
 	struct timeval t_cur, t_diff;
@@ -797,17 +812,14 @@ summary_display(void)
 
 	if (VERIFY_MODE) {
 		struct statctx *sc;
-		uint64_t total_errors = 0;
+		uint64_t total_errors = mainstats.closed_errors;
 
+		if (mainstats.closed_conns > 0)
+			printf("  %llu closed: %llu verified, %llu errors\n",
+			    mainstats.closed_conns, mainstats.closed_verified,
+			    mainstats.closed_errors);
 		TAILQ_FOREACH(sc, &sc_queue, entry) {
-			printf("  conn %d: %llu verified, %llu errors",
-			    sc->conn_id,
-			    (unsigned long long)sc->bytes_verified,
-			    (unsigned long long)sc->verify_errors);
-			if (sc->verify_errors > 0)
-				printf(" (first at offset %llu)",
-				    (unsigned long long)sc->first_error_offset);
-			printf("\n");
+			verify_display(sc);
 			total_errors += sc->verify_errors;
 		}
 		if (UDP_MODE && udp_sc != NULL) {
@@ -1174,6 +1186,13 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 			fprintf(stderr, "%8d closed by remote end\n", sc->fd);
 
 		TAILQ_REMOVE(&sc_queue, sc, entry);
+
+		if (VERIFY_MODE) {
+			verify_display(sc);
+			mainstats.closed_conns++;
+			mainstats.closed_verified += sc->bytes_verified;
+			mainstats.closed_errors += sc->verify_errors;
+		}
 
 		event_del(&sc->ev);
 #ifndef NO_TLS
