@@ -4,6 +4,7 @@ PKG_CONFIG ?= pkg-config
 STRIP ?= strip
 TLS?=		yes
 
+CFLAGS?=	-O2
 CFLAGS+=	-D_DEFAULT_SOURCE -D_GNU_SOURCE -Wall \
 		$(shell $(PKG_CONFIG) --cflags libbsd-overlay libevent)
 LDFLAGS+=	-lm \
