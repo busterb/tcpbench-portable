@@ -1159,12 +1159,13 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 	/* No application data yet, wait for the next event. */
 	if (sc->tls && (n == TLS_WANT_POLLIN || n == TLS_WANT_POLLOUT))
 		return;
+	/* A TLS failure is fatal for this connection, not for the server. */
+	if (sc->tls && n == -1) {
+		warnx("fd %d tls_read: %s", sc->fd, tls_error(sc->tls));
+		n = 0;
+	}
 #endif
 	if (n == -1) {
-#ifndef NO_TLS
-		if (sc->tls)
-			err(1, "tls_read: %s", tls_error(sc->tls));
-#endif
 		if (errno != EINTR && errno != EWOULDBLOCK)
 			warn("fd %d read error", sc->fd);
 		return;
@@ -1175,6 +1176,9 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 		TAILQ_REMOVE(&sc_queue, sc, entry);
 
 		event_del(&sc->ev);
+#ifndef NO_TLS
+		tls_free(sc->tls);
+#endif
 		close(sc->fd);
 
 		/* Some file descriptors are available again. */
