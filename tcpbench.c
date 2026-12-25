@@ -1154,6 +1154,11 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 	else
 #endif
 		n = read(sc->fd, sc->buf, sc->buflen);
+#ifndef NO_TLS
+	/* No application data yet, wait for the next event. */
+	if (sc->tls && (n == TLS_WANT_POLLIN || n == TLS_WANT_POLLOUT))
+		return;
+#endif
 	if (n == -1) {
 #ifndef NO_TLS
 		if (sc->tls)
@@ -1517,6 +1522,11 @@ client_handle_sc(int fd, short event, void *v_sc)
 			n = write(sc->fd, sc->buf, blen);
 	}
 
+#ifndef NO_TLS
+	/* Nothing was sent, retry on the next event. */
+	if (sc->tls && (n == TLS_WANT_POLLIN || n == TLS_WANT_POLLOUT))
+		return;
+#endif
 	if (n == -1) {
 #ifndef NO_TLS
 		if (sc->tls)
