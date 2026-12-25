@@ -1675,8 +1675,10 @@ client_init(struct addrinfo *aitop, int nconn, struct addrinfo *aib)
 				errx(1, "tls_configure: %s",
 				    tls_error(sc->tls));
 
+			/* A scoped IPv6 address is not a valid server name. */
 			if (tls_connect_socket(sc->tls, sc->fd,
-			    mainstats.host) == -1)
+			    strchr(mainstats.host, '%') != NULL ?
+			    NULL : mainstats.host) == -1)
 				errx(1, "tls_connect_socket: %s",
 				    tls_error(sc->tls));
 			if (timeout_tls(sc->fd, sc->tls, tls_handshake) == -1) {
