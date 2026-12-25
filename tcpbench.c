@@ -108,6 +108,9 @@ accept4(int fd, struct sockaddr *addr, socklen_t *addrlen, int flags)
 #define VERIFY_TCP_HDR_LEN	16	/* magic + seed */
 #define VERIFY_UDP_HDR_LEN	24	/* magic + seed + seqno */
 #define VERIFY_WRITE_BURST	64	/* max writes per event */
+
+/* TLS transfers one record of up to 16k at a time, do several per event. */
+#define TLS_BURST		64
 #define MAX_WRITE_SIZE		(64 * 1024)
 
 #define VERIFY_MODE ptb->verify
@@ -1195,10 +1198,10 @@ udp_server_handle_sc(int fd, short event, void *bula)
 	mainstats.total_bytes += n;
 }
 
-static void
-tcp_server_handle_sc(int fd, short event, void *v_sc)
+/* Returns 1 if data was received, 0 if there is none or sc was closed. */
+static int
+tcp_server_read(struct statctx *sc)
 {
-	struct statctx *sc = v_sc;
 	ssize_t n;
 
 #ifndef NO_TLS
@@ -1210,7 +1213,7 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 #ifndef NO_TLS
 	/* No application data yet, wait for the next event. */
 	if (sc->tls && (n == TLS_WANT_POLLIN || n == TLS_WANT_POLLOUT))
-		return;
+		return 0;
 	/* A TLS failure is fatal for this connection, not for the server. */
 	if (sc->tls && n == -1) {
 		warnx("fd %d tls_read: %s", sc->fd, tls_error(sc->tls));
@@ -1220,7 +1223,7 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 	if (n == -1) {
 		if (errno != EINTR && errno != EWOULDBLOCK)
 			warn("fd %d read error", sc->fd);
-		return;
+		return 0;
 	} else if (n == 0) {
 		if (ptb->vflag)
 			fprintf(stderr, "%8d closed by remote end\n", sc->fd);
@@ -1249,7 +1252,7 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 		free(sc->buf);
 		free(sc);
 		mainstats.nconns--;
-		return;
+		return 0;
 	}
 	if (ptb->vflag >= 3)
 		fprintf(stderr, "read: %zd bytes\n", n);
@@ -1297,6 +1300,22 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 	sc->bytes += n;
 	mainstats.slice_bytes += n;
 	mainstats.total_bytes += n;
+
+	return 1;
+}
+
+static void
+tcp_server_handle_sc(int fd, short event, void *v_sc)
+{
+	struct statctx *sc = v_sc;
+	int burst = 1;
+
+#ifndef NO_TLS
+	if (sc->tls)
+		burst = TLS_BURST;
+#endif
+	while (burst-- > 0 && tcp_server_read(sc))
+		;
 }
 
 #ifndef NO_TLS
@@ -1505,10 +1524,10 @@ server_init(struct addrinfo *aitop)
 		errx(1, "No working listen addresses found");
 }
 
-static void
-client_handle_sc(int fd, short event, void *v_sc)
+/* Returns 1 if data was sent and more might be possible. */
+static int
+client_write(struct statctx *sc)
 {
-	struct statctx *sc = v_sc;
 	ssize_t n;
 	size_t blen;
 	int i;
@@ -1558,7 +1577,7 @@ client_handle_sc(int fd, short event, void *v_sc)
 				warn("tls_write: %s", tls_error(sc->tls));
 #endif
 			if (errno == EINTR || errno == EWOULDBLOCK)
-				return;
+				return 0;
 			warn("write");
 			wrapup(1);
 		}
@@ -1566,7 +1585,7 @@ client_handle_sc(int fd, short event, void *v_sc)
 			fprintf(stderr, "Remote end closed connection");
 			wrapup(1);
 		}
-		return;
+		return 0;
 	} else if (VERIFY_MODE && UDP_MODE) {
 		blen = get_write_size(sc);
 		udp_build_verify_packet(sc, sc->buf, blen);
@@ -1592,7 +1611,7 @@ client_handle_sc(int fd, short event, void *v_sc)
 #ifndef NO_TLS
 	/* Nothing was sent, retry on the next event. */
 	if (sc->tls && (n == TLS_WANT_POLLIN || n == TLS_WANT_POLLOUT))
-		return;
+		return 0;
 #endif
 	if (n == -1) {
 #ifndef NO_TLS
@@ -1601,7 +1620,7 @@ client_handle_sc(int fd, short event, void *v_sc)
 #endif
 		if (errno == EINTR || errno == EWOULDBLOCK ||
 		    (UDP_MODE && errno == ENOBUFS))
-			return;
+			return 0;
 		warn("write");
 		wrapup(1);
 	}
@@ -1617,6 +1636,22 @@ client_handle_sc(int fd, short event, void *v_sc)
 	mainstats.total_bytes += n;
 	if (UDP_MODE)
 		sc->udp_slice_pkts++;
+
+	return 1;
+}
+
+static void
+client_handle_sc(int fd, short event, void *v_sc)
+{
+	struct statctx *sc = v_sc;
+	int burst = 1;
+
+#ifndef NO_TLS
+	if (sc->tls)
+		burst = TLS_BURST;
+#endif
+	while (burst-- > 0 && client_write(sc))
+		;
 }
 
 static void
