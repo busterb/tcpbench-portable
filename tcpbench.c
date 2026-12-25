@@ -107,6 +107,7 @@ accept4(int fd, struct sockaddr *addr, socklen_t *addrlen, int flags)
 #define VERIFY_MAGIC_LEN	8
 #define VERIFY_TCP_HDR_LEN	16	/* magic + seed */
 #define VERIFY_UDP_HDR_LEN	24	/* magic + seed + seqno */
+#define VERIFY_WRITE_BURST	64	/* max writes per event */
 #define MAX_WRITE_SIZE		(64 * 1024)
 
 #define VERIFY_MODE ptb->verify
@@ -1447,6 +1448,7 @@ client_handle_sc(int fd, short event, void *v_sc)
 	struct statctx *sc = v_sc;
 	ssize_t n;
 	size_t blen;
+	int i;
 
 	if (VERIFY_MODE && TCP_MODE) {
 		/* Send header on first call */
@@ -1458,9 +1460,11 @@ client_handle_sc(int fd, short event, void *v_sc)
 		/*
 		 * Write in a loop to reduce event dispatch overhead.
 		 * Refill and drain the buffer repeatedly until the
-		 * kernel send buffer is full (EWOULDBLOCK).
+		 * kernel send buffer is full (EWOULDBLOCK).  Bound the
+		 * number of writes so that a fast receiver cannot keep
+		 * timers and signals from being processed.
 		 */
-		for (;;) {
+		for (i = 0; i < VERIFY_WRITE_BURST; i++) {
 			if (sc->buf_pos >= sc->buf_fill) {
 				blen = get_write_size(sc);
 				prbs_fill(sc, sc->buf, blen);
