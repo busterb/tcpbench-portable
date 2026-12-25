@@ -16,7 +16,8 @@ dist: tcpbench-${VERSION}.tar.gz
 tcpbench-${VERSION}.tar.gz:
 	rm -rf tcpbench-${VERSION}
 	mkdir tcpbench-${VERSION}
-.for f in README LICENSE Changes Makefile GNUmakefile tcpbench.c tcpbench.1
+.for f in README LICENSE Changes Makefile GNUmakefile tcpbench.c tcpbench.1 \
+    xoshiro256ss.h
 	cp ${.CURDIR}/$f tcpbench-${VERSION}/
 .endfor
 	tar -czvf $@ tcpbench-${VERSION}
